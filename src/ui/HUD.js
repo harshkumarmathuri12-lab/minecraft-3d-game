@@ -11,8 +11,15 @@ export class HUD {
     this.el.className = 'hidden';
     this.el.innerHTML = `
       <div class="water-tint hidden" id="hud-water"></div>
+      <div class="sleep-overlay hidden" id="hud-sleep-overlay" style="opacity:0"></div>
       <div class="damage-flash" id="hud-damage"></div>
-      <div class="crosshair"></div>
+      <div class="crosshair" id="hud-crosshair"></div>
+      <div class="interact-prompt hidden" id="hud-interact-prompt"></div>
+      <div class="sleep-indicator hidden" id="hud-sleep-indicator">
+        <div class="sleep-zzz" aria-hidden="true"><span>Z</span><span>z</span><span>z</span></div>
+        <div class="sleep-title" id="hud-sleep-title">Sleeping...</div>
+        <div class="sleep-hint" id="hud-sleep-hint">Press <span class="kbd">E</span> or <span class="kbd">Esc</span> to Wake Up</div>
+      </div>
       <div class="mining-bar-wrap hidden" id="hud-mining">
         <div class="mining-bar-fill" id="hud-mining-fill" style="width:0%"></div>
       </div>
@@ -67,6 +74,12 @@ export class HUD {
     this.root.appendChild(this.el);
 
     this.waterEl = this.el.querySelector('#hud-water');
+    this.sleepOverlayEl = this.el.querySelector('#hud-sleep-overlay');
+    this.crosshairEl = this.el.querySelector('#hud-crosshair');
+    this.interactPromptEl = this.el.querySelector('#hud-interact-prompt');
+    this.sleepIndicatorEl = this.el.querySelector('#hud-sleep-indicator');
+    this.sleepTitleEl = this.el.querySelector('#hud-sleep-title');
+    this.sleepHintEl = this.el.querySelector('#hud-sleep-hint');
     this.damageEl = this.el.querySelector('#hud-damage');
     this.miningEl = this.el.querySelector('#hud-mining');
     this.miningFill = this.el.querySelector('#hud-mining-fill');
@@ -154,6 +167,11 @@ export class HUD {
     this._damageTimer = 0;
     this.damageEl.classList.remove('active');
     this.waterEl.classList.add('hidden');
+    this.sleepOverlayEl.classList.add('hidden');
+    this.sleepOverlayEl.style.opacity = '0';
+    this.interactPromptEl.classList.add('hidden');
+    this.sleepIndicatorEl.classList.add('hidden');
+    this.crosshairEl.classList.remove('hidden');
     this.oxygenEl.classList.add('hidden');
     this.miningEl.classList.add('hidden');
   }
@@ -270,6 +288,40 @@ export class HUD {
       }
     } else {
       this.oxygenEl.classList.add('hidden');
+    }
+
+    // Bed sleep overlay, indicator & interaction prompt
+    const sleep = this.game.sleepSystem;
+    if (sleep && sleep.isActive) {
+      this.crosshairEl.classList.add('hidden');
+      this.interactPromptEl.classList.add('hidden');
+      this.sleepOverlayEl.classList.remove('hidden');
+      this.sleepOverlayEl.style.opacity = String(Math.max(0, Math.min(0.92, sleep.fade)));
+      this.sleepIndicatorEl.classList.remove('hidden');
+      if (sleep.phase === 'entering') {
+        this.sleepTitleEl.textContent = 'Getting into bed...';
+        this.sleepHintEl.innerHTML = 'Settling in...';
+      } else if (sleep.phase === 'waking') {
+        this.sleepTitleEl.textContent = 'Waking up...';
+        this.sleepHintEl.innerHTML = '';
+      } else {
+        this.sleepTitleEl.textContent = sleep.isSkippingNight ? 'Skipping night...' : (sleep.morningReached ? 'Good morning' : 'Sleeping...');
+        this.sleepHintEl.innerHTML = 'Press <span class="kbd">E</span> or <span class="kbd">Esc</span> to Wake Up';
+      }
+    } else {
+      this.crosshairEl.classList.remove('hidden');
+      this.sleepOverlayEl.classList.add('hidden');
+      this.sleepOverlayEl.style.opacity = '0';
+      this.sleepIndicatorEl.classList.add('hidden');
+
+      const prompt = sleep?.prompt;
+      if (prompt && this.game.state === 'playing') {
+        this.interactPromptEl.classList.remove('hidden');
+        this.interactPromptEl.classList.toggle('blocked', !!prompt.blocked);
+        this.interactPromptEl.textContent = prompt.text;
+      } else {
+        this.interactPromptEl.classList.add('hidden');
+      }
     }
 
     // Mining progress

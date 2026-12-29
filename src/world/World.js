@@ -13,6 +13,7 @@ export class World {
     this.weather = 'clear'; // 'clear' | 'rain'
     this.weatherTimer = 140;
     this.onDropStoredItems = null; // callback (x, y, z, stacks[])
+    this.onMultiBlockRemoved = null; // callback (type, x, y, z, meta)
   }
 
   setChunkManager(cm) {
@@ -161,10 +162,61 @@ export class World {
     return nextOpen;
   }
 
-  removeMultiBlock(x, y, z) {
+  getBedInfo(wx, wy, wz) {
+    const x = Math.floor(wx);
+    const y = Math.floor(wy);
+    const z = Math.floor(wz);
+    const id = this.getBlock(x, y, z);
+    if (id !== BLOCK.BED_FOOT && id !== BLOCK.BED_HEAD) return null;
+
     const meta = this.getBlockMeta(x, y, z);
-    this.blockMeta.delete(`${x},${y},${z}`);
-    this.setBlock(x, y, z, BLOCK.AIR, true);
+    if (meta && meta.type === 'bed' && typeof meta.dx === 'number' && typeof meta.dz === 'number') {
+      const footX = meta.part === 'foot' ? x : x - meta.dx;
+      const footZ = meta.part === 'foot' ? z : z - meta.dz;
+      const headX = footX + meta.dx;
+      const headZ = footZ + meta.dz;
+      return {
+        footX, footY: y, footZ,
+        headX, headY: y, headZ,
+        dx: meta.dx, dz: meta.dz,
+        centerX: footX + 0.5 + meta.dx * 0.5,
+        centerZ: footZ + 0.5 + meta.dz * 0.5,
+      };
+    }
+
+    // Fallback: reconstruct orientation from adjacent partner half
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const targetId = id === BLOCK.BED_FOOT ? BLOCK.BED_HEAD : BLOCK.BED_FOOT;
+    for (const [ox, oz] of dirs) {
+      if (this.getBlock(x + ox, y, z + oz) === targetId) {
+        const dx = id === BLOCK.BED_FOOT ? ox : -ox;
+        const dz = id === BLOCK.BED_FOOT ? oz : -oz;
+        const footX = id === BLOCK.BED_FOOT ? x : x + ox;
+        const footZ = id === BLOCK.BED_FOOT ? z : z + oz;
+        const headX = footX + dx;
+        const headZ = footZ + dz;
+        return {
+          footX, footY: y, footZ,
+          headX, headY: y, headZ,
+          dx, dz,
+          centerX: footX + 0.5 + dx * 0.5,
+          centerZ: footZ + 0.5 + dz * 0.5,
+        };
+      }
+    }
+    return null;
+  }
+
+  removeMultiBlock(x, y, z) {
+    const bx = Math.floor(x);
+    const by = Math.floor(y);
+    const bz = Math.floor(z);
+    const origId = this.getBlock(bx, by, bz);
+    const meta = this.getBlockMeta(bx, by, bz);
+    const isBed = origId === BLOCK.BED_FOOT || origId === BLOCK.BED_HEAD || meta?.type === 'bed';
+    const isDoor = origId === BLOCK.DOOR_BOTTOM || origId === BLOCK.DOOR_TOP || meta?.type === 'door';
+    this.blockMeta.delete(`${bx},${by},${bz}`);
+    this.setBlock(bx, by, bz, BLOCK.AIR, true);
 
     if (meta && typeof meta.partnerX === 'number') {
       const pid = this.getBlock(meta.partnerX, meta.partnerY, meta.partnerZ);
@@ -175,30 +227,32 @@ export class World {
         this.blockMeta.delete(`${meta.partnerX},${meta.partnerY},${meta.partnerZ}`);
         this.setBlock(meta.partnerX, meta.partnerY, meta.partnerZ, BLOCK.AIR, true);
       }
-      return meta;
-    }
-
-    // Fallback: if metadata somehow missing, check neighbor matching halves
-    const id = this.getBlock(x, y, z);
-    if (id === BLOCK.AIR && meta === null) {
+    } else if (isBed) {
+      // Fallback: if metadata somehow missing, remove matching adjacent bed half
       const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
       for (const [ox, oz] of dirs) {
-        const nid = this.getBlock(x + ox, y, z + oz);
+        const nid = this.getBlock(bx + ox, by, bz + oz);
         if (nid === BLOCK.BED_FOOT || nid === BLOCK.BED_HEAD) {
-          this.blockMeta.delete(`${x + ox},${y},${z + oz}`);
-          this.setBlock(x + ox, y, z + oz, BLOCK.AIR, true);
+          this.blockMeta.delete(`${bx + ox},${by},${bz + oz}`);
+          this.setBlock(bx + ox, by, bz + oz, BLOCK.AIR, true);
           break;
         }
       }
+    }
+
+    if (this.onMultiBlockRemoved && (isBed || isDoor)) {
+      this.onMultiBlockRemoved(isBed ? 'bed' : 'door', bx, by, bz, meta);
     }
     return meta;
   }
 
   isBedValidAt(bedFootPos) {
     if (!bedFootPos) return false;
-    const id = this.getBlock(bedFootPos.x, bedFootPos.y, bedFootPos.z);
-    if (id !== BLOCK.BED_FOOT && id !== BLOCK.BED_HEAD) return false;
-    return true;
+    const info = this.getBedInfo(bedFootPos.x, bedFootPos.y, bedFootPos.z);
+    if (!info) return false;
+    const fid = this.getBlock(info.footX, info.footY, info.footZ);
+    const hid = this.getBlock(info.headX, info.headY, info.headZ);
+    return fid === BLOCK.BED_FOOT && hid === BLOCK.BED_HEAD;
   }
 
   getOrCreateChest(x, y, z) {

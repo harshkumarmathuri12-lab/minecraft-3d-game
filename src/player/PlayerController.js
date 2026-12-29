@@ -45,7 +45,7 @@ export class PlayerController {
     const { input, player, cameraController, physics, world, blockInteraction, blockManager, mobManager, audio, settings, gameMode } = this.game;
     const isCreative = gameMode === 'creative';
 
-    if (player.health.dead) return;
+    if (player.health.dead || this.game.sleepSystem?.isActive) return;
 
     // 1. Camera look
     const { dx, dy } = input.consumeMouseDelta();
@@ -377,7 +377,7 @@ export class PlayerController {
             audio.playPlace('wood');
             cameraController.triggerSwing();
             blockInteraction.placeCooldown = 0.25;
-            this.game.ui.toast('Bed placed — right-click to sleep / set spawn', 1800);
+            this.game.ui.toast('Bed placed — press E to sleep', 1800);
           }
           return;
         }

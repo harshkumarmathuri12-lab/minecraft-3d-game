@@ -1,4 +1,4 @@
-import { BLOCK, CHUNK_HEIGHT } from '../core/Constants.js';
+import { BLOCK, CHUNK_HEIGHT, CHUNK_SIZE, WORLD_BORDER_CHUNKS } from '../core/Constants.js';
 import { BlockRegistry } from './BlockRegistry.js';
 import { ItemRegistry } from '../inventory/ItemRegistry.js';
 
@@ -49,6 +49,27 @@ export class BlockManager {
     );
   }
 
+  _isWithinWorldBorder(x, z) {
+    const border = WORLD_BORDER_CHUNKS * CHUNK_SIZE - 1;
+    return Math.abs(x) < border && Math.abs(z) < border;
+  }
+
+  _isChunkLoaded(x, z) {
+    if (!this.world.chunkManager) return false;
+    const { cx, cz } = this.world.worldToChunk(x, z);
+    return !!this.world.chunkManager.getChunk(cx, cz);
+  }
+
+  _isFullSolidSupport(x, y, z) {
+    if (!this._isChunkLoaded(x, z)) return false;
+    const id = this.world.getBlock(x, y, z);
+    if (id === BLOCK.AIR || id === BLOCK.BED_FOOT || id === BLOCK.BED_HEAD || id === BLOCK.DOOR_BOTTOM || id === BLOCK.DOOR_TOP) {
+      return false;
+    }
+    const def = BlockRegistry.get(id);
+    return !!(def.solid && !def.liquid && (def.boxHeight ?? 1.0) >= 1.0);
+  }
+
   _isReplaceable(x, y, z) {
     const existing = this.world.getBlock(x, y, z);
     return existing === BLOCK.AIR || existing === BLOCK.WATER;
@@ -56,10 +77,11 @@ export class BlockManager {
 
   canPlaceAt(x, y, z, blockId, playerAABB) {
     if (y < 1 || y >= CHUNK_HEIGHT - 1) return false;
+    if (!this._isWithinWorldBorder(x, z) || !this._isChunkLoaded(x, z)) return false;
     if (!this._isReplaceable(x, y, z)) return false;
 
     // Require solid support below torches
-    if (blockId === BLOCK.TORCH && !BlockRegistry.isSolid(this.world.getBlock(x, y - 1, z))) {
+    if (blockId === BLOCK.TORCH && !this._isFullSolidSupport(x, y - 1, z)) {
       return false;
     }
 
@@ -73,31 +95,39 @@ export class BlockManager {
   canPlaceBed(fx, fy, fz, dx, dz, playerAABB) {
     const hx = fx + dx;
     const hz = fz + dz;
-    if (fy < 1 || fy >= CHUNK_HEIGHT - 1) return { ok: false, reason: 'Out of world height' };
+    if (fy < 1 || fy >= CHUNK_HEIGHT - 1) {
+      return { ok: false, reason: 'Out of world height' };
+    }
+    if (!this._isWithinWorldBorder(fx, fz) || !this._isWithinWorldBorder(hx, hz)) {
+      return { ok: false, reason: 'Cannot place bed beyond world border' };
+    }
+    if (!this._isChunkLoaded(fx, fz) || !this._isChunkLoaded(hx, hz)) {
+      return { ok: false, reason: 'Area not loaded yet' };
+    }
     if (!this._isReplaceable(fx, fy, fz) || !this._isReplaceable(hx, fy, hz)) {
       return { ok: false, reason: 'Need 2 empty adjacent spaces for bed' };
     }
-    if (
-      !BlockRegistry.isSolid(this.world.getBlock(fx, fy - 1, fz)) ||
-      !BlockRegistry.isSolid(this.world.getBlock(hx, fy - 1, hz))
-    ) {
-      return { ok: false, reason: 'Both bed halves need solid support beneath' };
+    if (!this._isFullSolidSupport(fx, fy - 1, fz) || !this._isFullSolidSupport(hx, fy - 1, hz)) {
+      return { ok: false, reason: 'Both bed halves need solid ground beneath' };
     }
     if (
       this._overlapsPlayer(fx, fy, fz, 0.56, playerAABB) ||
       this._overlapsPlayer(hx, fy, hz, 0.56, playerAABB)
     ) {
-      return { ok: false, reason: 'Cannot place bed inside player' };
+      return { ok: false, reason: 'Step back slightly to place bed' };
     }
     return { ok: true };
   }
 
   canPlaceDoor(bx, by, bz, playerAABB) {
     if (by < 1 || by + 1 >= CHUNK_HEIGHT - 1) return { ok: false, reason: 'Out of world height' };
+    if (!this._isWithinWorldBorder(bx, bz) || !this._isChunkLoaded(bx, bz)) {
+      return { ok: false, reason: 'Cannot place door here' };
+    }
     if (!this._isReplaceable(bx, by, bz) || !this._isReplaceable(bx, by + 1, bz)) {
       return { ok: false, reason: 'Need 2 blocks vertical clearance for door' };
     }
-    if (!BlockRegistry.isSolid(this.world.getBlock(bx, by - 1, bz))) {
+    if (!this._isFullSolidSupport(bx, by - 1, bz)) {
       return { ok: false, reason: 'Door needs a solid block beneath' };
     }
     if (

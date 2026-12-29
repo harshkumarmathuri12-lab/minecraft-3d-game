@@ -513,67 +513,71 @@ export class TextureManager {
       }
     });
 
-    // Bed foot top (quilted crimson blanket with warm stripe)
+    // Bed foot top (quilted crimson blanket with woven seam & cream trim)
     drawTile(ctx, TILE.BED_FOOT_TOP, (ox, oy) => {
-      fillNoise(ctx, ox, oy, '#c9403e', 12, 2601);
-      for (let x = 0; x < 16; x++) {
-        px(ctx, ox, oy, x, 0, 156, 40, 38);
-        px(ctx, ox, oy, x, 15, 118, 82, 46);
-        px(ctx, ox, oy, x, 14, 156, 40, 38);
-        if (x % 4 === 0) {
-          for (let y = 1; y < 14; y++) px(ctx, ox, oy, x, y, 180, 52, 50);
-        }
-      }
-      for (let x = 1; x < 15; x++) {
-        px(ctx, ox, oy, x, 2, 238, 128, 118);
-      }
-    });
-
-    // Bed head top (crisp cream pillow over crimson sheet)
-    drawTile(ctx, TILE.BED_HEAD_TOP, (ox, oy) => {
-      fillNoise(ctx, ox, oy, '#c9403e', 10, 2602);
-      // Cream sheet fold
-      for (let y = 0; y < 12; y++) {
+      fillNoise(ctx, ox, oy, '#c9403e', 10, 2601);
+      // Subtle quilted grid stitching
+      for (let y = 0; y < 16; y++) {
         for (let x = 0; x < 16; x++) {
-          const n = ((x + y) % 3) * 4;
-          px(ctx, ox, oy, x, y, 236 - n, 234 - n, 226 - n);
+          if (x % 4 === 0 || y % 4 === 0) {
+            px(ctx, ox, oy, x, y, 178, 48, 46);
+          } else if (x % 4 === 2 && y % 4 === 2) {
+            px(ctx, ox, oy, x, y, 224, 88, 82);
+          }
         }
       }
-      // Pillow shape
-      for (let y = 2; y < 9; y++) {
-        for (let x = 2; x < 14; x++) {
-          const hi = y < 4 ? 10 : (y > 7 ? -14 : 0);
-          px(ctx, ox, oy, x, y, 244 + hi, 244 + hi, 240 + hi);
-        }
-      }
-      // Headboard trim
+      // Subtle warm trim edge along outer edges
       for (let x = 0; x < 16; x++) {
-        px(ctx, ox, oy, x, 0, 110, 74, 38);
-        px(ctx, ox, oy, x, 1, 138, 94, 50);
+        px(ctx, ox, oy, x, 0, 158, 38, 36);
+        px(ctx, ox, oy, x, 15, 158, 38, 36);
       }
     });
 
-    // Bed side (mattress trim + wooden frame)
+    // Bed head top (crisp cream cotton sheet & soft pillow weave)
+    drawTile(ctx, TILE.BED_HEAD_TOP, (ox, oy) => {
+      fillNoise(ctx, ox, oy, '#ebe8df', 6, 2602);
+      // Soft woven pillow/sheet highlight stripes
+      for (let y = 0; y < 16; y++) {
+        for (let x = 0; x < 16; x++) {
+          const weave = ((x + y) % 2 === 0) ? 4 : -4;
+          px(ctx, ox, oy, x, y, 240 + weave, 237 + weave, 228 + weave);
+        }
+      }
+      // Subtle seam border
+      for (let i = 0; i < 16; i++) {
+        px(ctx, ox, oy, i, 0, 212, 206, 194);
+        px(ctx, ox, oy, i, 15, 212, 206, 194);
+        px(ctx, ox, oy, 0, i, 212, 206, 194);
+        px(ctx, ox, oy, 15, i, 212, 206, 194);
+      }
+    });
+
+    // Bed side (clean mattress fabric stripe — 3D wooden frame & legs rendered separately)
     drawTile(ctx, TILE.BED_SIDE, (ox, oy) => {
-      fillNoise(ctx, ox, oy, '#9e6b3c', 10, 2603);
+      fillNoise(ctx, ox, oy, '#c9403e', 10, 2603);
       for (let x = 0; x < 16; x++) {
-        for (let y = 0; y < 5; y++) px(ctx, ox, oy, x, y, 200, 64, 62);
-        for (let y = 5; y < 9; y++) px(ctx, ox, oy, x, y, 228, 224, 212);
-        for (let y = 9; y < 12; y++) px(ctx, ox, oy, x, y, 138, 92, 50);
-        for (let y = 12; y < 16; y++) {
-          if (x < 3 || x > 12) px(ctx, ox, oy, x, y, 96, 62, 32);
-          else px(ctx, ox, oy, x, y, 52, 34, 18);
+        for (let y = 0; y < 8; y++) px(ctx, ox, oy, x, y, 198, 62, 58);
+        for (let y = 8; y < 10; y++) px(ctx, ox, oy, x, y, 234, 122, 114);
+        for (let y = 10; y < 16; y++) {
+          const n = ((x + y) % 3) * 4;
+          px(ctx, ox, oy, x, y, 236 - n, 232 - n, 222 - n);
         }
       }
     });
 
-    // Bed end (wooden foot/headboard)
+    // Bed end (clean oak wood grain for frame, legs, headboard & footboard)
     drawTile(ctx, TILE.BED_END, (ox, oy) => {
-      fillNoise(ctx, ox, oy, '#a87442', 10, 2604);
-      for (let x = 0; x < 16; x++) {
-        for (let y = 0; y < 4; y++) px(ctx, ox, oy, x, y, 194, 60, 58);
-        px(ctx, ox, oy, x, 4, 118, 78, 40);
-        px(ctx, ox, oy, x, 10, 96, 62, 32);
+      fillNoise(ctx, ox, oy, '#8f5e32', 12, 2604);
+      for (let y = 0; y < 16; y++) {
+        const plank = (y === 0 || y === 8 || y === 15);
+        for (let x = 0; x < 16; x++) {
+          if (plank) {
+            px(ctx, ox, oy, x, y, 96, 62, 30);
+          } else {
+            const grain = ((x * 3 + y * 5) % 7 === 0) ? -12 : 0;
+            px(ctx, ox, oy, x, y, 146 + grain, 98 + grain, 54 + grain);
+          }
+        }
       }
     });
 

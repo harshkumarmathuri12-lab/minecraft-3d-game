@@ -62,7 +62,28 @@ export class BlockInteraction {
     while (dist <= maxDist) {
       const id = this.world.getBlock(x, y, z);
       if (id !== BLOCK.AIR && !BlockRegistry.isLiquid(id)) {
-        return { x, y, z, nx, ny, nz, blockId: id, dist };
+        const def = BlockRegistry.get(id);
+        const boxH = def.boxHeight ?? 1.0;
+        if (boxH < 1.0) {
+          // Sub-voxel height intersection (e.g. beds): skip if ray passes only through air above mattress
+          const tExit = Math.min(tMaxX, tMaxY, tMaxZ);
+          const yEntry = origin.y + dir.y * dist;
+          const yExit = origin.y + dir.y * Math.min(tExit, maxDist);
+          const maxHitY = y + boxH + (id === BLOCK.BED_HEAD ? 0.16 : 0.0);
+          if (yEntry <= maxHitY || yExit <= maxHitY) {
+            // If entering through the top of the sub-box, compute exact top hit normal
+            if (yEntry > maxHitY && dir.y < 0) {
+              const tTop = (maxHitY - origin.y) / dir.y;
+              if (tTop <= maxDist && tTop <= tExit) {
+                return { x, y, z, nx: 0, ny: 1, nz: 0, blockId: id, dist: tTop };
+              }
+            } else {
+              return { x, y, z, nx, ny, nz, blockId: id, dist };
+            }
+          }
+        } else {
+          return { x, y, z, nx, ny, nz, blockId: id, dist };
+        }
       }
       if (tMaxX < tMaxY) {
         if (tMaxX < tMaxZ) {
@@ -96,8 +117,11 @@ export class BlockInteraction {
   updateTarget(origin, dir, reach = PLAYER_REACH) {
     this.target = this.raycast(origin, dir, reach);
     if (this.target) {
+      const def = BlockRegistry.get(this.target.blockId);
+      const bh = def.boxHeight ?? 1.0;
       this.highlight.visible = true;
-      this.highlight.position.set(this.target.x + 0.5, this.target.y + 0.5, this.target.z + 0.5);
+      this.highlight.scale.set(1, bh, 1);
+      this.highlight.position.set(this.target.x + 0.5, this.target.y + bh * 0.5, this.target.z + 0.5);
     } else {
       this.highlight.visible = false;
       this.resetMining();
@@ -146,9 +170,12 @@ export class BlockInteraction {
       onDigTick(x, y, z, blockId);
     }
 
-    // Show progressive crack shell
+    // Show progressive crack shell sized to target block height
+    const def = BlockRegistry.get(blockId);
+    const bh = def.boxHeight ?? 1.0;
     this.crackMesh.visible = true;
-    this.crackMesh.position.set(x + 0.5, y + 0.5, z + 0.5);
+    this.crackMesh.scale.set(1, bh, 1);
+    this.crackMesh.position.set(x + 0.5, y + bh * 0.5, z + 0.5);
     this.crackMat.opacity = Math.min(0.58, this.miningProgress * 0.55);
 
     if (this.miningProgress >= 1) {

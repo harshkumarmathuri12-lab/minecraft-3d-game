@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CHUNK_SIZE, CHUNK_HEIGHT, BLOCK } from '../core/Constants.js';
-import { BlockRegistry } from './BlockRegistry.js';
+import { BlockRegistry, TILE } from './BlockRegistry.js';
 
 const FACES = [
   {
@@ -291,42 +291,94 @@ export class BlockRenderer {
     }
   }
 
+  _pushOrientedBox(target, x, y, z, dx, dz, u0, u1, v0, v1, w0, w1, tileMap, shadeMult = 1.0) {
+    // Local bed coordinates inside a single 1x1 voxel:
+    //   u in [0..1]: along foot->head direction (dx, dz) — 0 = foot side, 1 = head side
+    //   v in [0..1]: vertical Y inside block
+    //   w in [0..1]: right-side lateral axis perpendicular to (dx, dz)
+    const rx = -dz;
+    const rz = dx;
+
+    const toWorld = (u, v, w) => {
+      const lx = 0.5 + (u - 0.5) * dx + (w - 0.5) * rx;
+      const lz = 0.5 + (u - 0.5) * dz + (w - 0.5) * rz;
+      return [x + lx, y + v, z + lz];
+    };
+
+    const x0 = Math.min(toWorld(u0, 0, w0)[0], toWorld(u1, 0, w1)[0]);
+    const x1 = Math.max(toWorld(u0, 0, w0)[0], toWorld(u1, 0, w1)[0]);
+    const z0 = Math.min(toWorld(u0, 0, w0)[2], toWorld(u1, 0, w1)[2]);
+    const z1 = Math.max(toWorld(u0, 0, w0)[2], toWorld(u1, 0, w1)[2]);
+    this._pushBox(target, x0, y + v0, z0, x1, y + v1, z1, tileMap, shadeMult);
+  }
+
   _pushBedHalf(target, x, y, z, isHead, tiles, meta) {
-    // Half-height mattress elevated on wooden legs (top = 0.56)
+    // True 3D multi-part bed half rotated strictly along (dx, dz):
+    //   - Solid oak wooden frame & 2 sturdy corner legs flush with y=0 (zero floating/sinking)
+    //   - Soft cream mattress resting inside the frame (top = y + 0.50)
+    //   - Raised quilted crimson blanket (foot half + neat fold onto head half, top = y + 0.56)
+    //   - Plump raised 3D cream pillow near the headboard (top = y + 0.67)
+    //   - Raised oak headboard with corner posts on head half & low oak footboard on foot half
     const dx = meta?.dx ?? 0;
     const dz = meta?.dz ?? -1;
 
-    // Slight seam join: head/foot extend slightly cleanly to boundary
-    const bedTiles = {
-      top: tiles.top,
-      bottom: tiles.bottom,
-      side: tiles.side,
-      front: tiles.front,
-      back: tiles.front,
-    };
-    this._pushBox(target, x, y + 0.16, z, x + 1, y + 0.56, z + 1, bedTiles, 1.0);
+    const woodTile = tiles.front; // clean oak wood grain (TILE.BED_END)
+    const sheetTile = tiles.top;  // on foot: quilted crimson; on head: cream sheet/pillow weave
+    const quiltTile = TILE.BED_FOOT_TOP;
+    const pillowTile = TILE.BED_HEAD_TOP;
+    const sideTile = tiles.side;  // mattress/blanket trim
 
-    // 2 outer corner wooden legs per half
-    const wood = { top: tiles.bottom, bottom: tiles.bottom, side: tiles.bottom, front: tiles.bottom };
-    const legW = 0.18;
-    if (dx === 1 || dx === -1) {
-      const endX = (isHead ? dx > 0 : dx < 0) ? x + 1 - legW : x;
-      this._pushBox(target, endX, y, z, endX + legW, y + 0.16, z + legW, wood, 0.9);
-      this._pushBox(target, endX, y, z + 1 - legW, endX + legW, y + 0.16, z + 1, wood, 0.9);
-    } else {
-      const endZ = (isHead ? dz > 0 : dz < 0) ? z + 1 - legW : z;
-      this._pushBox(target, x, y, endZ, x + legW, y + 0.16, endZ + legW, wood, 0.9);
-      this._pushBox(target, x + 1 - legW, y, endZ, x + 1, y + 0.16, endZ + legW, wood, 0.9);
-    }
+    const wood = { top: woodTile, bottom: woodTile, side: woodTile, front: woodTile, back: woodTile };
+    const mattress = { top: pillowTile, bottom: woodTile, side: sideTile, front: sideTile, back: sideTile };
+    const blanket = { top: quiltTile, bottom: quiltTile, side: sideTile, front: quiltTile, back: quiltTile };
+    const pillow = { top: pillowTile, bottom: pillowTile, side: pillowTile, front: pillowTile, back: pillowTile };
 
-    // Subtle raised headboard on the head half
+    const b = (u0, u1, v0, v1, w0, w1, t, shade = 1.0) =>
+      this._pushOrientedBox(target, x, y, z, dx, dz, u0, u1, v0, v1, w0, w1, t, shade);
+
+    // 1. Wooden side frame rails (flush join across the center seam at u=0/u=1)
+    b(0.0, 1.0, 0.16, 0.30, 0.04, 0.96, wood, 0.95);
+
+    // 2. Corner legs reaching cleanly down to y = 0.0 (no floating, no double painted legs)
+    const legW = 0.14;
     if (isHead) {
-      const hb = { top: tiles.bottom, bottom: tiles.bottom, side: tiles.bottom, front: tiles.bottom };
-      if (dx === 1) this._pushBox(target, x + 0.88, y + 0.56, z, x + 1, y + 0.72, z + 1, hb, 0.95);
-      else if (dx === -1) this._pushBox(target, x, y + 0.56, z, x + 0.12, y + 0.72, z + 1, hb, 0.95);
-      else if (dz === 1) this._pushBox(target, x, y + 0.56, z + 0.88, x + 1, y + 0.72, z + 1, hb, 0.95);
-      else this._pushBox(target, x, y + 0.56, z, x + 1, y + 0.72, z + 0.12, hb, 0.95);
+      b(1.0 - legW, 1.0, 0.0, 0.16, 0.04, 0.04 + legW, wood, 0.85);
+      b(1.0 - legW, 1.0, 0.0, 0.16, 0.96 - legW, 0.96, wood, 0.85);
+    } else {
+      b(0.0, legW, 0.0, 0.16, 0.04, 0.04 + legW, wood, 0.85);
+      b(0.0, legW, 0.0, 0.16, 0.96 - legW, 0.96, wood, 0.85);
     }
+
+    // 3. Cream mattress base sitting on top of wooden frame
+    if (isHead) {
+      b(0.0, 0.89, 0.30, 0.52, 0.06, 0.94, mattress, 1.0);
+      // Folded edge of cream sheet near blanket boundary
+      b(0.0, 0.22, 0.52, 0.56, 0.055, 0.945, pillow, 0.98);
+      // Raised plump 3D pillow resting near headboard
+      b(0.32, 0.78, 0.52, 0.65, 0.16, 0.84, pillow, 1.04);
+      // Slight softer top puff layer on pillow
+      b(0.37, 0.73, 0.65, 0.68, 0.21, 0.79, pillow, 1.08);
+
+      // Raised wooden headboard + subtle corner posts
+      b(0.88, 0.98, 0.28, 0.78, 0.03, 0.97, wood, 0.94);
+      b(0.87, 0.99, 0.78, 0.84, 0.03, 0.15, wood, 0.98);
+      b(0.87, 0.99, 0.78, 0.84, 0.85, 0.97, wood, 0.98);
+    } else {
+      // Foot half mattress core
+      b(0.10, 1.0, 0.30, 0.50, 0.06, 0.94, mattress, 0.98);
+      // Quilted crimson blanket covering foot half flush to seam
+      b(0.08, 1.0, 0.44, 0.56, 0.045, 0.955, blanket, 1.0);
+      // Draped blanket fold along both sides of mattress
+      b(0.10, 1.0, 0.32, 0.45, 0.038, 0.065, blanket, 0.9);
+      b(0.10, 1.0, 0.32, 0.45, 0.935, 0.962, blanket, 0.9);
+
+      // Low wooden footboard + subtle corner posts
+      b(0.02, 0.10, 0.28, 0.60, 0.03, 0.97, wood, 0.94);
+      b(0.01, 0.11, 0.60, 0.65, 0.03, 0.15, wood, 0.98);
+      b(0.01, 0.11, 0.60, 0.65, 0.85, 0.97, wood, 0.98);
+    }
+    // Keep unused ref harmlessly documented
+    void sheetTile;
   }
 
   _pushDoorHalf(target, x, y, z, tileIdx, meta) {

@@ -32,37 +32,98 @@ export class CameraController {
     }
     this.camera.add(this.handGroup);
 
-    // Lightweight third-person player avatar mesh (head + face + hair + torso + arms + legs)
+    // Articulated third-person & sleeping player avatar mesh
+    // Hierarchy: avatar -> bodyPivot (for lying down / breathing) -> torso, headPivot, armLPivot, armRPivot, legLPivot, legRPivot
     this.avatar = new THREE.Group();
+    this.avatar.rotation.order = 'YXZ';
+    this.avatarBodyPivot = new THREE.Group();
+    this.avatarBodyPivot.rotation.order = 'YXZ';
+    this.avatar.add(this.avatarBodyPivot);
+
     const skinMat = new THREE.MeshLambertMaterial({ color: 0xd9b38c });
     const hairMat = new THREE.MeshLambertMaterial({ color: 0x4a311e });
     const jacketMat = new THREE.MeshLambertMaterial({ color: 0x3b82f6 });
     const pantsMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
+    const lidMat = new THREE.MeshBasicMaterial({ color: 0x3b2a1d });
     const box = new THREE.BoxGeometry(1, 1, 1);
 
     const torso = new THREE.Mesh(box, jacketMat);
-    torso.scale.set(0.5, 0.68, 0.26); torso.position.set(0, 1.04, 0);
+    torso.scale.set(0.5, 0.68, 0.26);
+    torso.position.set(0, 1.04, 0);
+    torso.castShadow = true;
+    this.avatarTorso = torso;
 
+    // Head pivoted at the neck (y = 1.38)
+    this.avatarHeadPivot = new THREE.Group();
+    this.avatarHeadPivot.position.set(0, 1.38, 0);
     const head = new THREE.Mesh(box, skinMat);
-    head.scale.set(0.42, 0.42, 0.42); head.position.set(0, 1.6, 0);
+    head.scale.set(0.42, 0.42, 0.42);
+    head.position.set(0, 0.22, 0);
+    head.castShadow = true;
     const hair = new THREE.Mesh(box, hairMat);
-    hair.scale.set(0.44, 0.14, 0.44); hair.position.set(0, 1.76, 0.01);
-    // Front face eyes on -Z (player's forward direction)
-    const eyeL = new THREE.Mesh(box, eyeMat);
-    eyeL.scale.set(0.06, 0.06, 0.03); eyeL.position.set(-0.09, 1.6, -0.215);
-    const eyeR = eyeL.clone(); eyeR.position.x = 0.09;
+    hair.scale.set(0.44, 0.14, 0.44);
+    hair.position.set(0, 0.38, 0.01);
+    // Open eyes on -Z (player forward direction)
+    this.avatarEyeL = new THREE.Mesh(box, eyeMat);
+    this.avatarEyeL.scale.set(0.06, 0.06, 0.03);
+    this.avatarEyeL.position.set(-0.09, 0.22, -0.215);
+    this.avatarEyeR = this.avatarEyeL.clone();
+    this.avatarEyeR.position.x = 0.09;
+    // Closed peaceful eyelids (shown while sleeping)
+    this.avatarLidL = new THREE.Mesh(box, lidMat);
+    this.avatarLidL.scale.set(0.085, 0.022, 0.032);
+    this.avatarLidL.position.set(-0.09, 0.215, -0.216);
+    this.avatarLidL.visible = false;
+    this.avatarLidR = this.avatarLidL.clone();
+    this.avatarLidR.position.x = 0.09;
+    this.avatarLidR.visible = false;
+    this.avatarHeadPivot.add(head, hair, this.avatarEyeL, this.avatarEyeR, this.avatarLidL, this.avatarLidR);
 
+    // Arms pivoted at shoulders (y = 1.34)
+    this.avatarArmLPivot = new THREE.Group();
+    this.avatarArmLPivot.position.set(-0.36, 1.34, 0);
     this.avatarArmL = new THREE.Mesh(box, jacketMat);
-    this.avatarArmL.scale.set(0.2, 0.64, 0.2); this.avatarArmL.position.set(-0.36, 1.04, 0);
-    this.avatarArmR = this.avatarArmL.clone(); this.avatarArmR.position.x = 0.36;
+    this.avatarArmL.scale.set(0.2, 0.64, 0.2);
+    this.avatarArmL.position.set(0, -0.30, 0);
+    this.avatarArmL.castShadow = true;
+    this.avatarArmLPivot.add(this.avatarArmL);
 
+    this.avatarArmRPivot = new THREE.Group();
+    this.avatarArmRPivot.position.set(0.36, 1.34, 0);
+    this.avatarArmR = new THREE.Mesh(box, jacketMat);
+    this.avatarArmR.scale.set(0.2, 0.64, 0.2);
+    this.avatarArmR.position.set(0, -0.30, 0);
+    this.avatarArmR.castShadow = true;
+    this.avatarArmRPivot.add(this.avatarArmR);
+
+    // Legs pivoted at hips (y = 0.68)
+    this.avatarLegLPivot = new THREE.Group();
+    this.avatarLegLPivot.position.set(-0.13, 0.68, 0);
     this.avatarLegL = new THREE.Mesh(box, pantsMat);
-    this.avatarLegL.scale.set(0.22, 0.68, 0.22); this.avatarLegL.position.set(-0.13, 0.34, 0);
-    this.avatarLegR = this.avatarLegL.clone(); this.avatarLegR.position.x = 0.13;
+    this.avatarLegL.scale.set(0.22, 0.68, 0.22);
+    this.avatarLegL.position.set(0, -0.34, 0);
+    this.avatarLegL.castShadow = true;
+    this.avatarLegLPivot.add(this.avatarLegL);
 
-    this.avatar.add(torso, head, hair, eyeL, eyeR, this.avatarArmL, this.avatarArmR, this.avatarLegL, this.avatarLegR);
+    this.avatarLegRPivot = new THREE.Group();
+    this.avatarLegRPivot.position.set(0.13, 0.68, 0);
+    this.avatarLegR = new THREE.Mesh(box, pantsMat);
+    this.avatarLegR.scale.set(0.22, 0.68, 0.22);
+    this.avatarLegR.position.set(0, -0.34, 0);
+    this.avatarLegR.castShadow = true;
+    this.avatarLegRPivot.add(this.avatarLegR);
+
+    this.avatarBodyPivot.add(
+      torso,
+      this.avatarHeadPivot,
+      this.avatarArmLPivot,
+      this.avatarArmRPivot,
+      this.avatarLegLPivot,
+      this.avatarLegRPivot
+    );
     this.avatar.visible = false;
+    this.externalCameraActive = false;
   }
 
   get thirdPerson() {
@@ -137,7 +198,30 @@ export class CameraController {
     return maxDist;
   }
 
+  setEyesClosed(closed) {
+    this.avatarEyeL.visible = !closed;
+    this.avatarEyeR.visible = !closed;
+    this.avatarLidL.visible = closed;
+    this.avatarLidR.visible = closed;
+  }
+
+  resetAvatarPose() {
+    this.avatarBodyPivot.position.set(0, 0, 0);
+    this.avatarBodyPivot.rotation.set(0, 0, 0);
+    this.avatarHeadPivot.rotation.set(0, 0, 0);
+    this.avatarArmLPivot.rotation.set(0, 0, 0);
+    this.avatarArmRPivot.rotation.set(0, 0, 0);
+    this.avatarLegLPivot.rotation.set(0, 0, 0);
+    this.avatarLegRPivot.rotation.set(0, 0, 0);
+    this.avatarTorso.scale.set(0.5, 0.68, 0.26);
+    this.setEyesClosed(false);
+  }
+
   update(dt, playerPos, horizontalSpeed, isGrounded, isSprinting, isInWater, viewBobbing, isCrouching = false, world = null) {
+    if (this.externalCameraActive) {
+      return;
+    }
+
     // Smooth FOV boost while sprinting
     const targetFov = isSprinting ? this.baseFov + 9 : (isInWater ? this.baseFov - 6 : this.baseFov);
     if (Math.abs(targetFov - this.currentFov) > 0.05) {
@@ -166,18 +250,19 @@ export class CameraController {
     if (this.perspectiveMode !== 0) {
       this.handGroup.visible = false;
       this.avatar.visible = true;
+      this.resetAvatarPose();
       this.avatar.position.set(playerPos.x, playerPos.y, playerPos.z);
-      this.avatar.rotation.y = this.yaw;
+      this.avatar.rotation.set(0, this.yaw, 0);
 
-      // Subtle avatar limb walk/swim animation
+      // Articulated avatar limb walk/swim animation around shoulder & hip pivots
       if (horizontalSpeed > 0.3) {
         this.avatarWalkPhase += dt * (isSprinting ? 12 : 8.5);
       }
       const swing = horizontalSpeed > 0.3 ? Math.sin(this.avatarWalkPhase) * 0.52 : 0;
-      this.avatarLegL.rotation.x = swing;
-      this.avatarLegR.rotation.x = -swing;
-      this.avatarArmL.rotation.x = -swing * 0.75;
-      this.avatarArmR.rotation.x = swing * 0.75;
+      this.avatarLegLPivot.rotation.x = swing;
+      this.avatarLegRPivot.rotation.x = -swing;
+      this.avatarArmLPivot.rotation.x = -swing * 0.75;
+      this.avatarArmRPivot.rotation.x = swing * 0.75;
 
       // Back view (+1 behind player) vs Front view (-1 in front of player)
       const sign = this.perspectiveMode === 1 ? 1 : -1;

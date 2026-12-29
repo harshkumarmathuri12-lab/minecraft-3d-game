@@ -250,7 +250,7 @@ export class MainMenu {
           <div class="control-item"><span>Pause Menu</span><span class="kbd">Esc</span></div>
         </div>
         <p style="font-size:0.84rem; color:var(--text-dim); margin-top:16px; line-height:1.5;">
-          <strong style="color:var(--text)">Tips:</strong> Craft a <strong>Bed</strong> (3 wool + 3 planks) to set spawn &amp; skip night.
+          <strong style="color:var(--text)">Tips:</strong> Craft a <strong>Bed</strong> (3 wool + 3 planks), place it, then press <span class="kbd">E</span> near it to sleep &amp; set spawn (press <span class="kbd">E</span> or <span class="kbd">Esc</span> to wake up).
           Craft <strong>Oak Doors</strong> (6 planks) to toggle open/close, and <strong>Chests</strong> (8 planks) for 27-slot storage.
           Hold <span class="kbd">Ctrl</span> while right-clicking to place blocks against chests, beds, doors, or tables!
         </p>

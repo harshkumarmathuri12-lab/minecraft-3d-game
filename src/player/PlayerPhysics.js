@@ -138,10 +138,31 @@ export class PlayerPhysics {
 
     if (this._collides(pos)) {
       if (vel.y < 0) {
-        const blockY = Math.floor(pos.y);
-        const boxH = this.world.getBlockBoxHeight(pos.x, blockY, pos.z);
-        pos.y = blockY + (boxH > 0 ? boxH : 1);
-        if (this._collides(pos)) {
+        // Compute exact top surface across all solid blocks overlapping player's AABB
+        const box = this.getAABB(pos);
+        const minX = Math.floor(box.minX);
+        const maxX = Math.floor(box.maxX - 0.0001);
+        const minY = Math.floor(box.minY);
+        const maxY = Math.floor(box.maxY - 0.0001);
+        const minZ = Math.floor(box.minZ);
+        const maxZ = Math.floor(box.maxZ - 0.0001);
+        let supportY = -Infinity;
+        for (let y = minY; y <= maxY; y++) {
+          for (let z = minZ; z <= maxZ; z++) {
+            for (let x = minX; x <= maxX; x++) {
+              if (!this.world.isBlockSolid(x, y, z)) continue;
+              const bh = this.world.getBlockBoxHeight(x, y, z);
+              const top = y + (bh > 0 ? bh : 1);
+              if (box.minY < top && box.maxY > y && top <= oldY + 0.08 && top > supportY) {
+                supportY = top;
+              }
+            }
+          }
+        }
+        if (supportY > -Infinity) {
+          pos.y = supportY;
+        } else {
+          const blockY = Math.floor(pos.y);
           pos.y = blockY + 1;
           if (this._collides(pos)) pos.y = oldY;
         }

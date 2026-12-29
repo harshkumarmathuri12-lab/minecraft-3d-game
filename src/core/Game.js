@@ -19,6 +19,7 @@ import { Player } from '../player/Player.js';
 import { PlayerPhysics } from '../player/PlayerPhysics.js';
 import { CameraController } from '../player/CameraController.js';
 import { PlayerController } from '../player/PlayerController.js';
+import { SleepSystem } from '../player/SleepSystem.js';
 import { CraftingSystem } from '../crafting/CraftingSystem.js';
 import { MobManager } from '../entities/MobManager.js';
 import { DroppedItem } from '../entities/DroppedItem.js';
@@ -53,6 +54,7 @@ export class Game {
     this.physics = null;
     this.player = null;
     this.playerController = new PlayerController(this);
+    this.sleepSystem = new SleepSystem(this);
     this.mobManager = new MobManager(this);
     this.droppedItems = [];
 
@@ -81,7 +83,7 @@ export class Game {
 
       if (e.code === 'Tab' || e.code === this.settings.keybinds.backpack) {
         e.preventDefault();
-        if (e.repeat) return;
+        if (e.repeat || this.sleepSystem?.isActive) return;
         if (this.state === 'playing') {
           this.openInventory();
         } else if (this.state === 'inventory') {
@@ -91,6 +93,12 @@ export class Game {
       }
 
       if (e.code === 'Escape') {
+        if (this.sleepSystem?.isActive) {
+          if (this.sleepSystem.isSleeping) {
+            this.sleepSystem.requestWakeUp();
+          }
+          return;
+        }
         if (this.state === 'inventory') {
           this.resume();
         } else if (this.state === 'playing') {
@@ -99,6 +107,16 @@ export class Game {
           this.resume();
         }
       } else if (!isTyping && !e.repeat && e.code === this.settings.keybinds.inventory) {
+        if (this.sleepSystem?.isActive) {
+          if (this.sleepSystem.isSleeping) {
+            this.sleepSystem.requestWakeUp();
+          }
+          return;
+        }
+        if (this.state === 'playing' && this.sleepSystem?.prompt?.bed) {
+          this.sleepSystem.tryStartSleep(this.sleepSystem.prompt.bed);
+          return;
+        }
         if (this.state === 'playing') {
           this.openInventory();
         } else if (this.state === 'inventory') {
@@ -172,6 +190,7 @@ export class Game {
   }
 
   _clearWorldRuntime() {
+    this.sleepSystem?.reset();
     this.mobManager.clear();
     for (const d of this.droppedItems) d.dispose();
     this.droppedItems.length = 0;
@@ -210,6 +229,11 @@ export class Game {
     this.world.onDropStoredItems = (x, y, z, stacks) => {
       for (const s of stacks) {
         this.spawnDroppedItem(s.id, s.count, x + 0.5, y + 0.5, z + 0.5);
+      }
+    };
+    this.world.onMultiBlockRemoved = (type, x, y, z) => {
+      if (type === 'bed') {
+        this.sleepSystem?.onBedRemoved(x, y, z);
       }
     };
 
@@ -326,6 +350,10 @@ export class Game {
   }
 
   pause() {
+    if (this.sleepSystem?.isSleeping) {
+      this.sleepSystem.requestWakeUp();
+      return;
+    }
     this.state = 'paused';
     this.input.enabled = false;
     this.input.resetStates();
@@ -390,39 +418,16 @@ export class Game {
   }
 
   interactWithBed(x, y, z) {
-    this.player.bedSpawn = { x: x + 0.5, y: y + 0.6, z: z + 0.5 };
-    this.player.spawnPoint = { ...this.player.bedSpawn };
-    this.cameraController.triggerSwing();
-
-    if (!this.world.isNight()) {
-      this.ui.toast('Spawn point set · You can only sleep at night', 2200);
-      return false;
-    }
-
-    // Check nearby hostile enemies
-    for (const m of this.mobManager.mobs) {
-      if (m.hostile && !m.dead) {
-        const d = Math.hypot(m.position.x - x, m.position.z - z);
-        if (d < 8) {
-          this.ui.toast('Cannot sleep — monsters are nearby!', 2200);
-          return false;
-        }
-      }
-    }
-
-    this.world.timeOfDay = 0.25; // Sunrise 06:00
-    this.world.dayCount += 1;
-    this.world.weather = 'clear';
-    this.player.health.heal(6);
-    this.audio.playSleep();
-    this.ui.toast(`Slept until morning · Day ${this.world.dayCount}`, 2400);
-    return true;
+    const info = this.world.getBedInfo(x, y, z);
+    if (!info) return false;
+    return this.sleepSystem.tryStartSleep(info);
   }
 
   respawn() {
     if (!this.player || !this.world || !this.chunkManager) return;
 
     // 1. Reset survival & movement state on existing player instance
+    this.sleepSystem?.reset();
     this.player.resetForRespawn();
     this.playerController.resetTransientState();
     this.ui.hud.clearStatusOverlays();
@@ -544,7 +549,15 @@ export class Game {
       }
 
       if (this.state === 'playing') {
-        this.playerController.update(dt);
+        if (this.sleepSystem?.isActive) {
+          // Disable normal movement/jumping while sleeping or animating; keep world & sleep animation running
+          this.input.consumeMouseDelta();
+          this.input.consumeWheel();
+          this.sleepSystem.update(dt);
+        } else {
+          this.playerController.update(dt);
+          this.sleepSystem?.updatePrompt();
+        }
         this.player.health.update(dt);
         const isCreative = this.gameMode === 'creative';
         const starved = this.player.hunger.update(dt, this.getDifficultyConfig(), this.player.health, isCreative);
@@ -558,6 +571,7 @@ export class Game {
           this.ui.flashDamage();
         }
         if (this.player.health.dead) {
+          this.sleepSystem?.reset();
           this.state = 'dead';
           this.input.enabled = false;
           this.input.resetStates();
