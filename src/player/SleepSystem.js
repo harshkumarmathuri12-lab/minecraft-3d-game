@@ -222,8 +222,7 @@ export class SleepSystem {
     if (!check.ok) {
       this.prompt = { text: check.reason, blocked: true, bed };
     } else {
-      const hint = this.game.world.isNight() ? 'Press E to Sleep' : 'Press E to Sleep (Rest)';
-      this.prompt = { text: hint, blocked: false, bed };
+      this.prompt = { text: 'Press E to Sleep', blocked: false, bed };
     }
   }
 
@@ -243,12 +242,12 @@ export class SleepSystem {
     const rz = bed.dx;
     const look = new THREE.Vector3(bed.centerX, bed.footY + 0.68, bed.centerZ);
 
-    // Choose a pleasant 3/4 bedside angle looking toward pillow and body
+    // Choose a cozy 3/4 bedside angle showing both bed profile and face on pillow
     const candidates = [
-      new THREE.Vector3(-bed.dx * 1.35 + rx * preferSideSign * 2.1, 1.85, -bed.dz * 1.35 + rz * preferSideSign * 2.1),
-      new THREE.Vector3(-bed.dx * 1.35 - rx * preferSideSign * 2.1, 1.85, -bed.dz * 1.35 - rz * preferSideSign * 2.1),
-      new THREE.Vector3(-bed.dx * 2.4, 1.95, -bed.dz * 2.4),
-      new THREE.Vector3(rx * preferSideSign * 1.9, 1.75, rz * preferSideSign * 1.9),
+      new THREE.Vector3(-bed.dx * 1.15 + rx * preferSideSign * 2.35, 1.38, -bed.dz * 1.15 + rz * preferSideSign * 2.35),
+      new THREE.Vector3(-bed.dx * 1.15 - rx * preferSideSign * 2.35, 1.38, -bed.dz * 1.15 - rz * preferSideSign * 2.35),
+      new THREE.Vector3(-bed.dx * 2.4, 1.55, -bed.dz * 2.4),
+      new THREE.Vector3(rx * preferSideSign * 2.1, 1.45, rz * preferSideSign * 2.1),
       new THREE.Vector3(0, 2.55, 0.05),
     ];
 
@@ -286,22 +285,28 @@ export class SleepSystem {
     const bed = targetBed || this.prompt?.bed || this.findNearbyBed();
     if (!bed) return false;
 
-    // Always set spawn point to the valid bed foot coordinate
+    // Always check bed validity & obstruction first
     const usable = this.checkBedUsability(bed);
     if (!usable.ok) {
       ui.toast(usable.reason, 1800);
       return false;
     }
 
+    // Minecraft-style night-only sleeping rule
+    if (!world.isNight()) {
+      ui.toast('You can sleep only at night.', 2200);
+      return false;
+    }
+
     // Prevent sleeping if monsters are nearby at night
-    if (world.isNight() && this._hasNearbyHostile(bed)) {
+    if (this._hasNearbyHostile(bed)) {
       ui.toast('Cannot sleep — monsters are nearby!', 2200);
       return false;
     }
 
-    // Save canonical bed spawn
+    // Save canonical bed spawn upon valid sleep
     player.bedSpawn = { x: bed.footX + 0.5, y: bed.footY + 0.62, z: bed.footZ + 0.5 };
-    player.spawnPoint = { ...player.bedSpawn };
+    player.spawnPoint = { ...usable.exit };
 
     // Disable flying/sprinting/crouching/mining cleanly
     player.flying = false;
@@ -361,13 +366,10 @@ export class SleepSystem {
     this.morningReached = false;
     this.prompt = null;
 
-    if (world.isNight()) {
-      this.isSkippingNight = true;
-      this.nightSkipProgress = 0;
-      this.nightStartTime = world.timeOfDay;
-    } else {
-      this.isSkippingNight = false;
-    }
+    this.isSkippingNight = true;
+    this.nightSkipProgress = 0;
+    this.nightStartTime = world.timeOfDay;
+    this.wakeHoldTimer = 0;
 
     audio.playSleep();
     return true;
@@ -568,8 +570,8 @@ export class SleepSystem {
       const look = new THREE.Vector3().lerpVectors(this.camStartLook, this.camBedLook, camT);
       cam.lookAt(look);
 
-      // Subtle cozy dim fading in as player lies back
-      this.fade = lieT * 0.42;
+      // Gradual fade to black as player lies back
+      this.fade = lieT * 0.68;
 
       if (t >= 1) {
         this.phase = 'sleeping';
@@ -592,19 +594,27 @@ export class SleepSystem {
       cam.position.set(this.camBedPos.x + swayX, this.camBedPos.y + swayY, this.camBedPos.z);
       cam.lookAt(this.camBedLook);
 
-      // Smooth night-to-morning time lapse if player went to sleep at night
+      // Smooth fade to black -> night-to-morning transition -> fade in -> auto wake up
       if (this.isSkippingNight) {
-        this.nightSkipProgress += dt / 2.4;
+        this.nightSkipProgress += dt / 2.6;
         const p = easeInOutCubic(this.nightSkipProgress);
         // Compute forward distance along 0..1 clock to sunrise (0.25)
         let delta = 0.25 - this.nightStartTime;
         if (delta <= 0) delta += 1.0;
         world.timeOfDay = (this.nightStartTime + delta * p) % 1.0;
-        this.fade = 0.42 + Math.sin(p * Math.PI) * 0.46;
+        // Fade smoothly to full black in the middle of the night, then back toward morning light
+        if (p < 0.35) {
+          this.fade = lerp(0.68, 1.0, p / 0.35);
+        } else if (p < 0.72) {
+          this.fade = 1.0;
+        } else {
+          this.fade = lerp(1.0, 0.38, (p - 0.72) / 0.28);
+        }
 
         if (this.nightSkipProgress >= 1) {
           this.isSkippingNight = false;
           this.morningReached = true;
+          this.wakeHoldTimer = 0.35;
           world.timeOfDay = 0.25;
           world.dayCount += 1;
           world.weather = 'clear';
@@ -612,8 +622,11 @@ export class SleepSystem {
           ui.toast(`Good morning · Day ${world.dayCount}`, 2400);
         }
       } else {
-        const targetFade = this.morningReached ? 0.16 : 0.34;
-        this.fade += (targetFade - this.fade) * Math.min(1, dt * 3.0);
+        this.wakeHoldTimer -= dt;
+        this.fade = Math.max(0.24, this.fade - dt * 0.6);
+        if (this.wakeHoldTimer <= 0) {
+          this.requestWakeUp();
+        }
       }
       return;
     }
@@ -654,8 +667,8 @@ export class SleepSystem {
       player.position.y = Math.max(this.exitPos.y, y);
       player.position.z = z;
 
-      // Fade out sleep vignette smoothly
-      this.fade = (1.0 - easeOutCubic(t)) * 0.34;
+      // Fade out sleep overlay smoothly back to bright morning
+      this.fade = (1.0 - easeOutCubic(t)) * 0.32;
 
       // Compute destination camera matching current perspective mode
       const destEye = new THREE.Vector3(this.exitPos.x, this.exitPos.y + PLAYER_EYE_HEIGHT, this.exitPos.z);

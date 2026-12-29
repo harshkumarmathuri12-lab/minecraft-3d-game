@@ -231,9 +231,24 @@ export class Game {
         this.spawnDroppedItem(s.id, s.count, x + 0.5, y + 0.5, z + 0.5);
       }
     };
-    this.world.onMultiBlockRemoved = (type, x, y, z) => {
+    this.world.onMultiBlockRemoved = (type, x, y, z, meta) => {
       if (type === 'bed') {
         this.sleepSystem?.onBedRemoved(x, y, z);
+        if (this.player?.bedSpawn) {
+          const bs = this.player.bedSpawn;
+          const bfx = Math.floor(bs.x);
+          const bfy = Math.floor(bs.y);
+          const bfz = Math.floor(bs.z);
+          const matched =
+            (bfx === x && bfy === y && bfz === z) ||
+            (meta && typeof meta.partnerX === 'number' && bfx === meta.partnerX && bfy === meta.partnerY && bfz === meta.partnerZ) ||
+            !this.world.isBedValidAt(bs);
+          if (matched) {
+            this.player.bedSpawn = null;
+            this.player.spawnPoint = { ...this.player.worldSpawnPoint };
+            this.ui.toast('Bed destroyed — respawn point reset', 2000);
+          }
+        }
       }
     };
 
@@ -271,6 +286,7 @@ export class Game {
       const spawnY = this.world.getSurfaceY(0, 0) + 0.5;
       this.player.position = { x: 0.5, y: Math.max(36, spawnY), z: 0.5 };
       this.player.spawnPoint = { ...this.player.position };
+      this.player.worldSpawnPoint = { ...this.player.position };
       this.player.giveStarterKit(this.gameMode);
     }
 
@@ -433,22 +449,30 @@ export class Game {
     this.ui.hud.clearStatusOverlays();
 
     // 2. Determine target spawn point & guarantee chunks are loaded synchronously
-    let tx = this.player.spawnPoint.x;
-    let ty = this.player.spawnPoint.y;
-    let tz = this.player.spawnPoint.z;
+    const defaultSpawn = this.player.worldSpawnPoint || this.player.spawnPoint;
+    let tx = defaultSpawn.x;
+    let ty = defaultSpawn.y;
+    let tz = defaultSpawn.z;
     let usingBed = false;
 
     if (this.player.bedSpawn) {
       const bs = this.player.bedSpawn;
       this.chunkManager.ensureSpawnArea(bs.x, bs.z, 1);
       if (this.world.isBedValidAt(bs)) {
-        tx = bs.x;
-        ty = bs.y + 0.1;
-        tz = bs.z;
-        usingBed = true;
+        const bedInfo = this.world.getBedInfo(bs.x, bs.y, bs.z);
+        const safeExit = bedInfo ? this.sleepSystem?.findSafeExitSpot(bedInfo) : null;
+        if (safeExit) {
+          tx = safeExit.x;
+          ty = safeExit.y;
+          tz = safeExit.z;
+          usingBed = true;
+        } else {
+          this.ui.toast('Your bed was obstructed — spawning at default spawn', 2400);
+        }
       } else {
         this.player.bedSpawn = null;
-        this.ui.toast('Your bed was missing or obstructed', 2200);
+        this.player.spawnPoint = { ...defaultSpawn };
+        this.ui.toast('Your bed was missing or destroyed — spawning at default spawn', 2400);
       }
     }
 

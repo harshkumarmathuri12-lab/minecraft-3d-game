@@ -296,7 +296,7 @@ export class HUD {
       this.crosshairEl.classList.add('hidden');
       this.interactPromptEl.classList.add('hidden');
       this.sleepOverlayEl.classList.remove('hidden');
-      this.sleepOverlayEl.style.opacity = String(Math.max(0, Math.min(0.92, sleep.fade)));
+      this.sleepOverlayEl.style.opacity = String(Math.max(0, Math.min(1.0, sleep.fade)));
       this.sleepIndicatorEl.classList.remove('hidden');
       if (sleep.phase === 'entering') {
         this.sleepTitleEl.textContent = 'Getting into bed...';

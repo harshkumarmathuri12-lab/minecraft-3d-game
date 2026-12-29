@@ -11,6 +11,7 @@ export class Player {
     this.position = { x: 0.5, y: 45, z: 0.5 };
     this.velocity = { x: 0, y: 0, z: 0 };
     this.spawnPoint = { x: 0.5, y: 45, z: 0.5 };
+    this.worldSpawnPoint = { x: 0.5, y: 45, z: 0.5 };
     this.bedSpawn = null; // { x, y, z }
     this.grounded = false;
     this.inWater = false;
@@ -84,6 +85,7 @@ export class Player {
     return {
       position: { ...this.position },
       spawnPoint: { ...this.spawnPoint },
+      worldSpawnPoint: { ...this.worldSpawnPoint },
       bedSpawn: this.bedSpawn ? { ...this.bedSpawn } : null,
       health: this.health.health,
       hunger: this.hunger.hunger,
@@ -101,6 +103,8 @@ export class Player {
     if (!data) return;
     if (data.position) this.position = { ...data.position };
     if (data.spawnPoint) this.spawnPoint = { ...data.spawnPoint };
+    if (data.worldSpawnPoint) this.worldSpawnPoint = { ...data.worldSpawnPoint };
+    else if (data.spawnPoint && !data.bedSpawn) this.worldSpawnPoint = { ...data.spawnPoint };
     if (data.bedSpawn) this.bedSpawn = { ...data.bedSpawn };
     if (typeof data.health === 'number') this.health.health = data.health;
     if (typeof data.hunger === 'number') this.hunger.hunger = data.hunger;

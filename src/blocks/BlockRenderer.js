@@ -110,7 +110,7 @@ export class BlockRenderer {
 
           // Bed: custom oriented half-height 2-block continuous geometry
           if (id === BLOCK.BED_FOOT || id === BLOCK.BED_HEAD) {
-            const meta = world.getBlockMeta(wx, y, wz);
+            const meta = world.getBlockMeta(wx, y, wz) || world.getBedInfo(wx, y, wz);
             this._pushBedHalf(opaque, x, y, z, id === BLOCK.BED_HEAD, def.tiles, meta);
             continue;
           }
